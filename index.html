@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Living solar system</title>
+<meta name="claude:search" content="An interactive 3D solar system simulator with real positions for any date from 1000 to 9999. Fly to planets, moons, dwarf planets, asteroids, comets, spacecraft such as Voyager 1, or a black hole that bends light. Includes facts, interiors, mission history, a calendar of coming eclipses and conjunctions, and the life of the Sun. Dark, full-screen and cinematic, like a planetarium.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Fly through a living 3D solar system: real positions for any date, 50 worlds and spacecraft, and a black hole that bends light.">
+<meta name="theme-color" content="#050608">
+<meta property="og:title" content="Living solar system">
+<meta property="og:description" content="Fly through a living 3D solar system: real positions for any date, 50 worlds and spacecraft, and a black hole that bends light.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Solar system">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="loading">
+
+<canvas id="c" tabindex="0" aria-label="3D view of the solar system. Drag to turn, scroll to zoom, click a body to visit it."></canvas>
+<div id="labels"></div>
+
+<header>
+  <h1>Living solar system</h1>
+  <p id="status">Every planet where it is right now</p>
+</header>
+
+<nav id="rail" aria-label="Places to visit"></nav>
+
+<div id="tools">
+  <button id="view-btn" type="button" aria-expanded="false" aria-controls="view">View</button>
+  <div id="view" role="group" aria-label="What to show">
+    <button type="button" id="t-orbits" data-k="orbits" aria-pressed="true">Orbits</button>
+    <button type="button" id="t-labels" data-k="labels" aria-pressed="true">Labels</button>
+    <button type="button" id="t-info" data-k="info" aria-pressed="true">Facts</button>
+    <button type="button" id="t-moons" data-k="moons" aria-pressed="true">Moons</button>
+    <button type="button" id="t-belts" data-k="belts" aria-pressed="true">Asteroid belts</button>
+    <button type="button" id="t-small" data-k="small" aria-pressed="true">Small worlds</button>
+    <button type="button" id="t-craft" data-k="craft" aria-pressed="true">Spacecraft</button>
+    <button type="button" id="t-hole" data-k="hole" aria-pressed="true">Black hole</button>
+    <button type="button" id="t-figures" data-k="figures" aria-pressed="false">Constellations</button>
+    <button type="button" id="t-zones" data-k="zones" aria-pressed="false">Life zone and solar wind</button>
+    <button type="button" id="t-real" data-k="real" aria-pressed="false">True scale</button>
+  </div>
+  <button type="button" id="tour-btn">Tour</button>
+  <button type="button" id="full-btn">Full screen</button>
+  <button type="button" id="help-btn" aria-expanded="false" aria-controls="help">Controls</button>
+</div>
+
+<aside id="help" hidden aria-label="Controls">
+  <dl>
+    <div><dt>Drag</dt><dd>Turn the camera</dd></div>
+    <div class="finger"><dt>Pinch</dt><dd>Zoom</dd></div>
+    <div class="finger"><dt>Two fingers</dt><dd>Slide sideways</dd></div>
+    <div class="finger"><dt>Tap a planet or its name</dt><dd>Go there</dd></div>
+    <div class="desk"><dt>Scroll or pinch</dt><dd>Zoom</dd></div>
+    <div class="desk"><dt>Right-drag, two fingers or W A S D</dt><dd>Fly freely (Q and E for down and up)</dd></div>
+    <div class="desk"><dt>Click a planet or its name</dt><dd>Go there</dd></div>
+    <div class="desk"><dt>Space</dt><dd>Pause or play time</dd></div>
+    <div class="desk"><dt>[ and ]</dt><dd>Slower and faster</dd></div>
+    <div class="desk"><dt>0 to 9, B</dt><dd>Sun to Pluto, black hole</dd></div>
+    <div class="desk"><dt>O, L, I, T</dt><dd>Orbits, labels, facts, true scale</dd></div>
+    <div class="desk"><dt>C, Z</dt><dd>Constellations, life zone</dd></div>
+    <div class="desk"><dt>J</dt><dd>Dates and events</dd></div>
+    <div class="desk"><dt>H</dt><dd>Hide everything but the view</dd></div>
+    <div class="desk"><dt>Esc</dt><dd>Back to the whole system</dd></div>
+  </dl>
+</aside>
+
+<aside id="info" aria-label="About the selected body"><div id="facts"></div></aside>
+
+<div id="caption" aria-live="polite"><h2></h2><p></p><button type="button" id="tour-end">End tour</button></div>
+
+<footer id="dock">
+  <div id="clock">
+    <button type="button" id="date-btn" aria-expanded="false" aria-controls="jump" title="Jump to another date"><span id="date"></span><span id="time"></span></button>
+  </div>
+  <div id="drive">
+    <div id="keys">
+      <button type="button" id="slower" aria-label="Slower, then backwards"><svg viewBox="0 0 24 24"><path d="M11 6v12l-8-6zM21 6v12l-8-6z"/></svg></button>
+      <button type="button" id="play" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="play-i" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+      <button type="button" id="faster" aria-label="Faster"><svg viewBox="0 0 24 24"><path d="M3 6v12l8-6zM13 6v12l8-6z"/></svg></button>
+      <output id="rate" for="speed"></output>
+    </div>
+    <div id="track">
+      <input id="speed" type="range" min="-1000" max="1000" step="1" value="602" aria-label="Simulation speed">
+      <div id="ticks"></div>
+    </div>
+  </div>
+  <div id="ends">
+    <button type="button" id="now">Live now</button>
+    <button type="button" id="jump-btn" aria-expanded="false" aria-controls="jump">Dates<span class="more"> and events</span></button>
+  </div>
+</footer>
+
+<section id="jump" hidden aria-label="Dates and events">
+  <label for="when">Any date from 1000 to 9999</label>
+  <div id="pick"><input id="when" type="date" min="1000-01-01" max="9999-12-31"><button type="button" id="go">Go</button></div>
+  <div class="seg" id="dtabs" role="group" aria-label="Which events"><button type="button" data-d="next">Coming up</button><button type="button" data-d="future">Future</button><button type="button" data-d="past">Past</button><button type="button" data-d="deep">Billions of years</button></div>
+  <div id="events"></div>
+</section>
+
+<div id="intro">
+  <p id="intro-t">Living solar system</p>
+  <div id="bar"><i></i></div>
+  <p id="intro-s">Getting the 3D engine</p>
+</div>
+
+<!-- The world outline comes as an ECharts map file; this catches the data without loading ECharts. -->
+<script>window.echarts = { registerMap: function (n, g) { window.WORLD_OUTLINE = g; } };</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/js/world.js"></script>
+<script src="js/ephemeris.js"></script>
+<script src="js/data.js"></script>
+<script src="js/orbits.js"></script>
+<script src="js/worlds.js"></script>
+<script src="js/depth.js"></script>
+<script src="js/moments.js"></script>
+<script src="js/almanac.js"></script>
+<script src="js/shaders.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
