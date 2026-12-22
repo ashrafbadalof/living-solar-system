@@ -217,6 +217,9 @@ void main(){
 const PLANET_FS = `
 varying vec3 vP,vN,vW;varying vec2 vUv;
 uniform sampler2D tMap,tMap2,tRing;uniform vec3 uSun,uSunCol,uAtm;uniform vec2 uTex;uniform float uAtmK,uBump,uRock,uRing,uCloud,uOb,uFill;uniform mat3 uAx;uniform vec3 uSunL,uMoon;uniform float uDry;
+#ifdef XO
+uniform vec3 uHot;uniform vec4 uHk;   // heat of its own: everywhere, on the day side, through cracks; w: seas that glint
+#endif
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}
 void main(){
   vec3 p=normalize(vP),N=normalize(vN),Vd=normalize(cameraPosition-vW),n=N;
@@ -264,6 +267,10 @@ void main(){
   float rim=pow(1.-nv,2.6);
   col+=uAtm*uAtmK*uSunCol*rim*(smoothstep(-.18,.35,nl0)*.75);
   col=mix(col,uAtm*uSunCol*smoothstep(-.12,.4,nl0)*ecl,clamp(uAtmK*.13*(1.-nv*.86),0.,.5));
+  #ifdef XO
+    if(uHk.w>0.){vec3 H=normalize(uSun+Vd);col+=uSunCol*(pow(max(dot(N,H),0.),60.)*.5+pow(max(dot(N,H),0.),12.)*.08)*step(m.a,.31)*uHk.w*smoothstep(0.,.15,nl0);}
+    float cr=1.-m.a;col+=uHot*(uHk.x*(.55+.45*nv)*(.35+1.3*dot(m.rgb,vec3(.4)))+uHk.y*pow(clamp(nl0*.55+.45,0.,1.),2.6)+uHk.z*cr*cr*cr*2.2);
+  #endif
   gl_FragColor=vec4(col*1.25,1.);
 }`;
 
@@ -472,9 +479,11 @@ const UP_FS = `varying vec2 vUv;uniform sampler2D t;uniform vec2 uTx;uniform flo
 vec3 s(float x,float y){return texture(t,vUv+vec2(x,y)*uTx).rgb;}
 void main(){vec3 o=s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,-1.)+s(0.,1.))*2.+s(-1.,-1.)+s(1.,-1.)+s(-1.,1.)+s(1.,1.);gl_FragColor=vec4(o/16.*uK,1.);}`;
 
-const FINAL_FS = `varying vec2 vUv;uniform sampler2D t,tB;uniform float uExp,uT,uAsp;
+const FINAL_FS = `varying vec2 vUv;uniform sampler2D t,tB;uniform float uExp,uT,uAsp,uWarp,uDim;uniform vec2 uMid;
 float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-void main(){vec2 q=vUv-.5;vec3 c=texture(t,vUv).rgb+texture(tB,vUv).rgb*.34;
+void main(){vec2 q=vUv-.5;vec3 c;
+  if(uWarp>.001){vec2 d=q-uMid;c=vec3(0.);float j=h(gl_FragCoord.xy);for(int i=0;i<14;i++){float k=(float(i)+j)/14.;c+=texture(t,vUv-d*uWarp*.62*k).rgb*(1.6-1.2*k);}c/=14.;}else c=texture(t,vUv).rgb;
+  c=(c+texture(tB,vUv).rgb*.34)*uDim;
   float v=dot(q*vec2(min(uAsp,1.6)/1.6,1.),q*vec2(min(uAsp,1.6)/1.6,1.));c*=uExp*(1.-v*.75);
   c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);c=clamp(c,0.,1.);
   c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));

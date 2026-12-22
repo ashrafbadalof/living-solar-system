@@ -13,6 +13,8 @@ const lonlat = (lat, lon) => { const a = lat * DEG, o = lon * DEG; return [Math.
 // let the page paint between steps; a message is not slowed down in background tabs the way a timer is
 const pause = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 
+const rest = () => new Promise(r => setTimeout(r, 24));
+
 const world = {
   bodies: [], byId: {}, origin: [0, 0, 0], jd: jdOf(Date.now()), exp: POW_NEAR, trueness: 0,
   show: { orbits: true, moons: true, belts: true, small: true, craft: true, figures: false, zones: false }, group: '', sel: '', scale: 1, time: 0,
@@ -80,19 +82,20 @@ function compiled(m, toTexture) {
   const s = new THREE.Scene(), o = new THREE.Mesh(tri.geometry, m); s.add(o); gl3.setRenderTarget(toTexture ? RT.any || (RT.any = new THREE.WebGLRenderTarget(4, 4)) : null);
   const p = gl3.compileAsync(s, triCam); gl3.setRenderTarget(null); return p;
 }
-async function bake(type, uniforms, w, h, strips) {
+// live: painting while the visitor is flying around, so never block and never leave the renderer half set
+async function bake(type, uniforms, w, h, strips, live) {
   const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8 });
   const m = painter(type); await m.ok; Object.assign(m.uniforms, uniforms); m.uniformsNeedUpdate = true;
-  rt.scissorTest = true; gl3.autoClear = false;
+  rt.scissorTest = true; rt.texture.rt = rt;
   const buf = new Uint8Array(4);
   for (let i = 0; i < strips; i++) {
     rt.scissor.set(0, Math.floor(h * i / strips), w, Math.ceil(h / strips) + 1);
     rt.texture.generateMipmaps = i === strips - 1;
-    pass(m, rt);
+    gl3.autoClear = false; pass(m, rt); gl3.autoClear = true;
+    if (live) { gl3.setRenderTarget(null); await rest(); continue; }
     gl3.readRenderTargetPixels(rt, 0, 0, 1, 1, buf);   // wait for the GPU so progress is real
     await pause();
   }
-  gl3.autoClear = true;
   return rt.texture;
 }
 
@@ -181,9 +184,11 @@ const EARTH_T = {
   rays: [[33, 88, .2], [-20, -67, .2], [44, -113, .22], [45, 12, .1]],
 };
 
-async function bakeSky(onStep) {
-  const N = lite ? 512 : small ? 1024 : 2048, rt = new THREE.WebGLCubeRenderTarget(N, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-  const gz = V.norm(toScene(skyDir(192.85948, 27.12825))), gx0 = V.norm(toScene(skyDir(266.405, -28.936))), gx = V.norm(V.sub(gx0, V.mul(gz, V.dot(gx0, gz)))), gy = V.cross(gz, gx);
+// bare: without the bright stars, for skies seen from somewhere else
+function galacticAxes() { const gz = V.norm(toScene(skyDir(192.85948, 27.12825))), gx0 = V.norm(toScene(skyDir(266.405, -28.936))), gx = V.norm(V.sub(gx0, V.mul(gz, V.dot(gx0, gz)))); return [gx, V.cross(gz, gx), gz]; }
+async function bakeSky(onStep, bare) {
+  const N = bare ? (small ? 512 : 1024) : lite ? 512 : small ? 1024 : 2048, rt = new THREE.WebGLCubeRenderTarget(N, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+  const [gx, gy, gz] = galacticAxes();
   const S = [], C = [];
   for (const [ra, dec, mag, bv] of STARS) {
     const t = clamp((bv + .3) / 2, 0, 1), c = [lerp(.66, 1, clamp(t * 2.2, 0, 1)), lerp(.78, t > .4 ? .70 : .96, clamp(t * 1.8, 0, 1)), lerp(1, .42, t)];
@@ -191,15 +196,15 @@ async function bakeSky(onStep) {
   }
   while (S.length < 100) { S.push(new THREE.Vector4()); C.push(new THREE.Vector3()); }
   const m = painter('SKY'); await m.ok; Object.assign(m.uniforms, {
-    uFace: { value: 0 }, uGal: { value: new THREE.Matrix3().set(...gx, ...gy, ...gz) }, uS: { value: S }, uSC: { value: C }, uSN: { value: STARS.length },
+    uFace: { value: 0 }, uGal: { value: new THREE.Matrix3().set(...gx, ...gy, ...gz) }, uS: { value: S }, uSC: { value: C }, uSN: { value: bare ? 0 : STARS.length },
     uCloud: { value: [v3(toScene(skyDir(80.9, -69.75))), v3(toScene(skyDir(13.2, -72.8))), v3(toScene(skyDir(10.68, 41.27)))] },
   }); m.uniformsNeedUpdate = true;
-  gl3.autoClear = false; rt.scissorTest = true;
+  rt.scissorTest = true; rt.texture.rt = rt;
   const gl = gl3.getContext(), buf = new Uint8Array(4);
   for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) {
-    m.uniforms.uFace.value = f; rt.scissor.set(0, N * i / 4, N, N / 4); pass(m, rt, f); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); onStep(); await pause();
+    m.uniforms.uFace.value = f; rt.scissor.set(0, N * i / 4, N, N / 4); gl3.autoClear = false; pass(m, rt, f); gl3.autoClear = true; if (bare) { gl3.setRenderTarget(null); await rest(); continue; } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); onStep(); await pause();
   }
-  gl3.autoClear = true; return rt.texture;
+  return rt.texture;
 }
 
 // ---------- meshes ----------
@@ -238,7 +243,7 @@ function dress(b, w, rings) {
     uAtm: { value: atm }, uAtmK: { value: b.atm ? b.atm[1] : 0 }, uTex: { value: new THREE.Vector2(1 / w, 2 / w) }, uBump: { value: b.bump || 0 }, uFill: U.fill, uRock: { value: b.rock || (b.isMoon && !gas) ? 1 : 0 },
     uRing: { value: rings ? 1 : 0 }, uCloud: { value: 0 }, uOb: { value: ob }, uLump: { value: b.lump || 0 }, uAx: { value: new THREE.Matrix3() }, uMoon: U.moon, uDry: U.dry,
   };
-  const def = {}; if (b.id === 'earth') def.EARTH = 1; if (gas) def.SOFT = 1; if (b.id === 'moon') def.LUNA = 1;
+  const def = {}; if (b.id === 'earth') def.EARTH = 1; if (gas) def.SOFT = 1; if (b.id === 'moon') def.LUNA = 1; if (b.xo) { def.XO = 1; u.uHot = { value: new THREE.Vector3() }; u.uHk = { value: new THREE.Vector4() }; }
   b.mesh = addMesh(sphereGeo(), mat(PLANET_VS, PLANET_FS, u, { defines: def }));
   if (b.atm && b.atm[2]) {
     b.air = addMesh(sphereGeo(), mat(PLANET_VS, ATM_FS, { uSun: u.uSun, uSunCol: U.sunCol, uAtm: u.uAtm, uAtmK: u.uAtmK, uCtr: { value: new THREE.Vector3() }, uIn: { value: 1 }, uOut: { value: 1 }, uOb: { value: ob }, uLump: { value: 0 } }, Object.assign(ADD(), { side: THREE.BackSide })), 3);
@@ -249,7 +254,7 @@ function dress(b, w, rings) {
   }
   b.line = addMesh(ribbonGeo(), mat(LINE_VS, LINE_FS, {
     uP: { value: new THREE.Vector3() }, uQ: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() }, uOff: { value: new THREE.Vector3() }, uE: { value: 0 }, uE0: { value: 0 },
-    uK: { value: 1 }, uPow: { value: 1 }, uPx: U.px, uDir: { value: b.P < 0 ? -1 : 1 }, uCol: { value: col }, uA: { value: 0 }, uClip: U.clip,
+    uK: { value: 1 }, uPow: { value: 1 }, uPx: U.px, uDir: { value: !b.xo && b.P < 0 ? -1 : 1 }, uCol: { value: col }, uA: { value: 0 }, uClip: U.clip,
   }, Object.assign(ADD(), { side: THREE.DoubleSide })), 1);
   b.lineA = 0;
   if (b.comet) {
@@ -350,7 +355,7 @@ async function buildWorld(report) {
   }
   for (const b of dressed) if (b.tex && b.tex.same) b.u.tMap.value = world.byId[b.tex.same].u.tMap.value;
   report((done += 4) / total, 'Bending light'); await Promise.all(drawing);
-  for (const t in painters) painters[t].dispose(); for (const t in maps) maps[t].dispose();
+  for (const t in painters) { painters[t].dispose(); delete painters[t]; } for (const t in maps) maps[t].dispose();
 }
 
 // ---------- render targets and full-screen passes ----------
@@ -363,7 +368,7 @@ function buildPost() {
   M.lens = mat(FULL_VS, LENS_FS, u, Object.assign({ defines: { HOLE: 1 } }, o)); M.comp = mat(FULL_VS, LENS_FS, u, o);
   M.down = mat(FULL_VS, DOWN_FS, { t: { value: null }, uTx: { value: new THREE.Vector2() }, uFirst: { value: 0 } }, o);
   M.up = mat(FULL_VS, UP_FS, { t: { value: null }, uTx: { value: new THREE.Vector2() }, uK: { value: 1 } }, Object.assign({ transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, o));
-  M.final = mat(FULL_VS, FINAL_FS, { t: { value: null }, tB: { value: null }, uExp: { value: 1 }, uT: { value: 0 }, uAsp: { value: 1 } }, o);
+  M.final = mat(FULL_VS, FINAL_FS, { t: { value: null }, tB: { value: null }, uExp: { value: 1 }, uT: { value: 0 }, uAsp: { value: 1 }, uWarp: { value: 0 }, uDim: { value: 1 }, uMid: { value: new THREE.Vector2() } }, o);
   const d = new THREE.DataTexture(new Uint8Array(4), 1, 1); d.needsUpdate = true; M.empty = d;
 }
 
@@ -511,7 +516,7 @@ function drawWorld(rig, dt, playing) {
   _m.set(R[0], Up[0], -F[0], 0, R[1], Up[1], -F[1], 0, R[2], Up[2], -F[2], 0, 0, 0, 0, 1);
   cam.position.set(0, 0, 0); cam.quaternion.setFromRotationMatrix(_m); cam.updateMatrixWorld();
 
-  const L = M.lensU; L.uCam.value.set(R[0], Up[0], -F[0], R[1], Up[1], -F[1], R[2], Up[2], -F[2]); L.uTan.value.set(th * cam.aspect, th); L.uShift.value.set(...rig.shift); L.uPix.value = pix;
+  const L = M.lensU; L.tSky.value = M.sky; L.uSky.value = 1; L.uCam.value.set(R[0], Up[0], -F[0], R[1], Up[1], -F[1], R[2], Up[2], -F[2]); L.uTan.value.set(th * cam.aspect, th); L.uShift.value.set(...rig.shift); L.uPix.value = pix;
   const BH = rel(H.S), bd = V.len(BH), n = V.mul(BH, 1 / (bd || 1)), rad = H.rs * 60, ang = V.dot(n, F);
   // does any of the bent region reach the screen?
   const seen = H.on && (bd < rad || (ang > 0 && Math.acos(clamp(ang, -1, 1)) < Math.asin(clamp(rad / bd, 0, 1)) + Math.atan(Math.hypot(th * cam.aspect, th) * (1 + Math.abs(rig.shift[0])))));
@@ -536,13 +541,17 @@ function drawWorld(rig, dt, playing) {
     L.tBack.value = RT.back.texture; L.tFront.value = M.empty; pass(M.comp, RT.mix);
   }
   world.lensing = seen;
+  develop(rig);
+}
 
+// glow, exposure and the streaks of a fast journey: turns RT.mix into the picture on screen
+function develop(rig) {
   let src = RT.mix; M.down.uniforms.uFirst.value = 1;
   for (const t of RT.bloom) { M.down.uniforms.t.value = src.texture; M.down.uniforms.uTx.value.set(1 / src.width, 1 / src.height); pass(M.down, t); src = t; M.down.uniforms.uFirst.value = 0; }
   gl3.autoClear = false;
   for (let i = RT.bloom.length - 1; i > 0; i--) { const s = RT.bloom[i]; M.up.uniforms.t.value = s.texture; M.up.uniforms.uTx.value.set(1 / s.width, 1 / s.height); M.up.uniforms.uK.value = .82; pass(M.up, RT.bloom[i - 1]); }
   gl3.autoClear = true;
-  const f = M.final.uniforms; f.t.value = RT.mix.texture; f.tB.value = RT.bloom[0].texture; f.uT.value = world.time % 10; f.uExp.value = rig.expo; f.uAsp.value = cam.aspect; pass(M.final, null);
+  const f = M.final.uniforms; f.t.value = RT.mix.texture; f.tB.value = RT.bloom[0].texture; f.uT.value = world.time % 10; f.uExp.value = rig.expo; f.uAsp.value = cam.aspect; f.uWarp.value = rig.warp || 0; f.uDim.value = 1 - (rig.dark || 0); f.uMid.value.set(-rig.shift[0] / 2, -rig.shift[1] / 2); pass(M.final, null);
 }
 
 // rows of the matrix that turns scene directions into disk directions (y = disk axis)

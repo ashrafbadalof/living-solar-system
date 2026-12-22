@@ -1,7 +1,7 @@
 /* A night sky in every theme. --c is the colour of whatever body is selected. */
 :root{color-scheme:dark;--bg:#050608;--ink:#f5efe4;--dim:#c3bcb0;--line:rgba(245,239,228,.2);--c:#ffb347;--veil:5,6,8}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0}
+html,body{height:100%;margin:0;overflow:hidden}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.5 Jost,"Futura PT",Futura,"Century Gothic",sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 button,input{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer;padding:8px 10px;min-height:40px;border-radius:4px}
@@ -13,20 +13,34 @@ h1,h2,p,dl,dd{margin:0}
 #c.drag{cursor:grabbing}#c.hit{cursor:pointer}
 
 /* names floating beside bodies */
-#labels{position:fixed;inset:0;overflow:hidden;pointer-events:none}
-#labels button{position:absolute;left:0;top:0;padding:0;min-height:0;width:0;height:0;will-change:transform;pointer-events:none;opacity:0;transition:opacity .25s;border-radius:0}
-#labels button.on{opacity:1}
-#labels i{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--lc);opacity:0}
-#labels .dot i{opacity:1}
-#labels span{position:absolute;left:0;top:-15px;height:30px;line-height:30px;padding:0 6px;white-space:nowrap;font-size:15px;text-shadow:0 0 6px #000,0 0 2px #000;pointer-events:auto}
-#labels .moon span{font-size:13.5px;color:var(--dim)}
-#labels em{position:absolute;left:0;top:0;font-style:normal;font-size:14px;color:#9db8ea;white-space:nowrap;opacity:0;transition:opacity .4s;text-shadow:0 0 6px #000,0 0 2px #000;will-change:transform}#labels em.on{opacity:.85}#labels em.zone{color:#8fdca6}#labels em.wind{color:#a9bcff}
-#labels button:hover span,#labels .sel span{color:var(--lc)}
-#labels button:not(.on) span{pointer-events:none}
+:is(#labels,#names){position:fixed;inset:0;overflow:hidden;pointer-events:none}
+:is(#labels,#names) button{position:absolute;left:0;top:0;padding:0;min-height:0;width:0;height:0;will-change:transform;pointer-events:none;opacity:0;transition:opacity .25s;border-radius:0}
+:is(#labels,#names) button.on{opacity:1}
+:is(#labels,#names) i{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--lc);opacity:0}
+:is(#labels,#names) .dot i{opacity:1}
+:is(#labels,#names) span{position:absolute;left:0;top:-15px;height:30px;line-height:30px;padding:0 6px;white-space:nowrap;font-size:15px;text-shadow:0 0 6px #000,0 0 2px #000;pointer-events:auto}
+:is(#labels,#names) .moon span{font-size:13.5px;color:var(--dim)}
+:is(#labels,#names) em{position:absolute;left:0;top:0;font-style:normal;font-size:14px;color:#9db8ea;white-space:nowrap;opacity:0;transition:opacity .4s;text-shadow:0 0 6px #000,0 0 2px #000;will-change:transform}:is(#labels,#names) em.on{opacity:.85}:is(#labels,#names) em.zone{color:#8fdca6}:is(#labels,#names) em.wind{color:#a9bcff}
+:is(#labels,#names) button:hover span,:is(#labels,#names) .sel span{color:var(--lc)}
+:is(#labels,#names) button:not(.on) span{pointer-events:none}
 
 header{position:fixed;left:28px;top:20px;pointer-events:none;text-shadow:0 0 12px #000}
 h1{font-weight:500;font-size:22px;line-height:1.2;letter-spacing:-.005em}
 header p{color:var(--dim);font-size:15px}
+
+/* the three places to explore */
+#realms{position:fixed;left:50%;top:14px;transform:translateX(-50%);display:flex;gap:2px;z-index:4;text-shadow:0 0 8px #000}
+#realms button{color:var(--dim);padding:8px 12px;white-space:nowrap}
+#realms button:hover{color:var(--ink)}
+#realms [aria-current=true]{color:var(--ink);background:linear-gradient(var(--c),var(--c)) 50% 100%/calc(100% - 24px) 2px no-repeat;border-radius:0}
+#realms svg{width:18px;height:18px;margin-right:6px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:1.8}
+.wait #status{color:var(--c)}
+body:not([data-realm=home]) #labels,body[data-realm=home] #names{display:none}
+body[data-realm=home] #view [data-in]:not([data-in~=home]),body[data-realm=system] #view [data-in]:not([data-in~=system]),body[data-realm=map] #view [data-in]:not([data-in~=map]){display:none}
+body[data-realm=map] #dock>:not(.far),body:not([data-realm=map]) #dock>.far{display:none}
+body:not([data-realm=home]) #dtabs{display:none}
+#names .ring span{color:#7d8fb5;font-size:13.5px}#names .hov span{background:rgba(var(--veil),.75)}
+#rail .back i::before{width:8px;height:8px;border-radius:0;background:none;border:solid currentColor;border-width:0 0 1.5px 1.5px;transform:rotate(45deg)}
 
 #rail{position:fixed;left:16px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;max-height:calc(100% - 260px);overflow:auto;scrollbar-width:none}
 #rail::-webkit-scrollbar{display:none}
@@ -73,6 +87,7 @@ header p{color:var(--dim);font-size:15px}
 .seg button{color:var(--dim)}.seg button:hover{color:var(--ink)}
 .seg [aria-pressed=true]{color:var(--ink);background:linear-gradient(var(--c),var(--c)) 50% 100%/calc(100% - 20px) 2px no-repeat;border-radius:0}
 #info .seg{margin:0 0 6px -10px}
+#info svg+.sub{margin-top:6px;margin-bottom:12px}
 #info .sub{color:var(--dim);font-size:14px;line-height:1.4}
 #info ul{margin:0;padding:0;list-style:none}
 #info .wow li{padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.45}
@@ -122,6 +137,24 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 #now::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;box-shadow:inset 0 0 0 1.5px var(--dim)}
 #now.live::before{background:#ff5747;box-shadow:0 0 10px #ff5747}
 
+/* on the map a ruler takes the place of the clock */
+#span{display:block;font-weight:300;font-size:clamp(22px,2vw,30px);line-height:1.1;letter-spacing:-.015em}
+#across span+span{display:block;color:var(--dim);font-size:16px;margin-top:6px}
+#rticks{position:relative;height:26px;margin:0 9px}
+#rticks button{position:absolute;transform:translateX(-50%);top:-4px;font-size:14px;min-height:28px;padding:4px 6px 0;color:var(--dim);white-space:nowrap;line-height:1.2}
+#rticks button::before{content:"";position:absolute;left:50%;top:-7px;height:7px;width:1px;background:rgba(245,239,228,.45)}
+#rticks button:hover{color:var(--ink)}
+#rticks button:last-child{transform:translateX(-82%)}#rticks button:last-child::before{left:82%}
+.act{background:var(--c);color:#111;font-weight:500;padding:0 18px;height:42px;margin:14px 0 4px}
+.act:hover{filter:brightness(1.1)}
+
+#find{position:fixed;z-index:6;left:50%;top:62px;transform:translateX(-50%);width:min(560px,calc(100% - 24px));max-height:min(720px,calc(100% - 84px));overflow:auto;background:#0f1115;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.7);padding:16px 20px 20px;scrollbar-width:thin;scrollbar-color:#3a3e47 transparent}
+#q{width:100%;height:46px;background:#1b1e24;border:0;border-radius:4px;padding:0 14px;font-size:17px}
+#q::placeholder{color:#a39c90}
+#find .seg{position:sticky;top:-16px;margin:8px -20px 4px;padding:4px 10px;background:#0f1115;z-index:1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+#find .seg::-webkit-scrollbar{display:none}#find .seg button{flex:none;font-size:15px;padding:8px 9px}
+#find h2{font-size:16px;font-weight:500;margin:16px 0 4px}
+#find .sub{color:var(--dim);font-size:15px;line-height:1.45;margin:10px 0}
 #jump,#help{position:fixed;z-index:6;background:#0f1115;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.7);padding:18px 20px}
 #jump{right:20px;bottom:104px;width:min(450px,calc(100% - 32px));max-height:calc(100% - 130px);overflow:auto;scrollbar-width:thin;scrollbar-color:#3a3e47 transparent}
 #jump label{color:var(--dim);font-size:15px}
@@ -145,8 +178,8 @@ body::before,body::after{content:"";position:fixed;left:0;right:0;height:9vh;bac
 body::before{top:0;transform:translateY(-101%)}body::after{bottom:0;transform:translateY(101%)}
 .tour::before,.tour::after{transform:none!important}
 .tour #caption{opacity:1;visibility:visible;z-index:3}
-header,#rail,#tools,#dock{transition:opacity .4s,visibility .4s}
-.tour :is(header,#rail,#tools,#dock,#info,#labels),.bare :is(header,#rail,#tools,#dock,#info,#labels),.loading :is(header,#rail,#tools,#dock,#info,#labels){opacity:0;visibility:hidden}
+header,#rail,#tools,#dock,#realms{transition:opacity .4s,visibility .4s}
+.tour :is(header,#rail,#tools,#dock,#info,#labels,#names,#realms),.bare :is(header,#rail,#tools,#dock,#info,#labels,#names,#realms),.loading :is(header,#rail,#tools,#dock,#info,#labels,#names,#realms){opacity:0;visibility:hidden}
 
 #intro{position:fixed;inset:0;z-index:9;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--bg);text-align:center;padding:20px;transition:opacity 1.6s,visibility 1.6s}
 #intro-t{font-weight:300;font-size:clamp(36px,6vw,72px);line-height:1.05;letter-spacing:-.025em}
@@ -155,7 +188,14 @@ header,#rail,#tools,#dock{transition:opacity .4s,visibility .4s}
 #bar i{display:block;height:100%;width:0;background:var(--c)}
 .ready #intro{opacity:0;visibility:hidden;pointer-events:none}
 
+@media(max-width:1239px){
+  #realms{left:18px;top:74px;transform:none}#realms button{padding:8px 10px;font-size:15px}
+  #find{top:122px;max-height:calc(100% - 140px)}
+}
 @media(max-width:940px){
+  body[data-realm=map] #dock{grid-template-columns:minmax(0,1fr);gap:8px}
+  #across span+span{display:inline;margin-left:8px}#span{display:inline}
+  #ruler{grid-column:1/-1}body[data-realm=map] #rail{bottom:112px}
   #rail{left:0;right:0;top:auto;bottom:158px;transform:none;flex-direction:row;padding:0 12px;z-index:4;max-height:none;mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 30px),transparent)}
   #rail .kids.open{flex-direction:row;padding:0}
   #rail button{flex:none;gap:4px;min-height:44px;padding:3px 9px}
@@ -171,6 +211,12 @@ header,#rail,#tools,#dock{transition:opacity .4s,visibility .4s}
 @media(max-width:620px){
   header{left:16px;top:12px}h1{font-size:19px}header p{font-size:14px}
   #tools{right:8px;top:6px}#full-btn{display:none}
+  body[data-realm=map] #info{bottom:160px}
+  #realms{left:6px;right:6px;top:calc(56px + env(safe-area-inset-top,0px));gap:0}#realms button{padding:8px clamp(5px,2.4vw,10px);font-size:clamp(13.5px,3.9vw,15px)}
+  #realms [aria-current=true]{background-size:calc(100% - 2*clamp(5px,2.4vw,10px)) 2px}
+  #realms #find-btn{margin-left:auto}#realms svg{width:17px;height:17px;margin-right:5px}
+  #find{top:calc(104px + env(safe-area-inset-top,0px));max-height:calc(100% - 120px)}
+  header p{max-width:calc(100vw - 32px)}#rticks .minor{display:none}
   #info{left:0;right:0;top:auto;bottom:206px;width:auto;height:36vh;background:linear-gradient(to top,rgba(var(--veil),.92) 70%,rgba(var(--veil),0))}
   #facts{inset:26px 0 0;padding:4px 16px 40px}
   #info h2{font-size:34px}
@@ -208,4 +254,4 @@ header,#rail,#tools,#dock{transition:opacity .4s,visibility .4s}
   @media(max-width:940px){#rail,#jump{margin-bottom:env(safe-area-inset-bottom)}}
   @media(max-width:620px){#info{margin-bottom:env(safe-area-inset-bottom)}}
 }
-#labels,#rail,#tools,#dock{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#labels,#names,#realms,#rail,#tools,#dock{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}

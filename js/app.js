@@ -1,9 +1,11 @@
 // Camera, time, interface and the main loop.
 {
-const VERSION = '2026-12-22.1';
+const VERSION = '2026-12-23.1';
 const $ = id => document.getElementById(id), B = document.body, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const saved = (() => { try { return JSON.parse(localStorage.getItem('living-solar-system') || '{}'); } catch { return {}; } })();
 const boot = window.claude?.hot?.data || {};
+
+const beyond = { on: false, realm: 'home', trueness: () => 0 };
 
 // ---------- time ----------
 const clock = { ms: Date.now(), rate: 86400, playing: true, live: false };
@@ -32,7 +34,7 @@ function paintClock() {
   $('rate').textContent = clock.playing ? rateText(clock.rate) : 'Paused'; $('speed').setAttribute('aria-valuetext', rateText(clock.rate));
   $('now').classList.toggle('live', clock.live && clock.playing && !far);
   $('play').setAttribute('aria-label', clock.playing ? 'Pause' : 'Play'); $('play-i').setAttribute('d', clock.playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M7 4.5v15l12-7.5z');
-  $('status').textContent = far ? 'Where the planets are is only for show this far away' : y > 3000 ? 'Outer planets are a rough guide this far ahead' : clock.live && clock.playing ? 'Live: every planet where it is right now' : Math.abs(clock.ms - Date.now()) < 6e4 ? 'Every planet where it is right now' : 'Real positions for this date';
+  if (!beyond.on) $('status').textContent = far ? 'Where the planets are is only for show this far away' : y > 3000 ? 'Outer planets are a rough guide this far ahead' : clock.live && clock.playing ? 'Live: every planet where it is right now' : Math.abs(clock.ms - Date.now()) < 6e4 ? 'Every planet where it is right now' : 'Real positions for this date';
 }
 function togglePlay() { clock.playing = !clock.playing; if (clock.playing && clock.live) clock.ms = Date.now(); paintClock(); }
 function stepRate(dir) {
@@ -54,10 +56,10 @@ function ageSun(dt) {
 }
 
 // ---------- camera: circles a target; yaw th, tilt ph from straight up, distance d ----------
-const rig = { id: 'sun', wide: true, free: [0, 0, 0], th: -1.7, ph: 1.0, d: 1500, gth: -1.7, gph: 1.2, gd: 1500, fly: null, eye: [0, 0, 1], fwd: [0, 0, -1], shift: [0, 0], expo: 1, tgt: [0, 0, 0] };
+const rig = { id: 'sun', wide: true, free: [0, 0, 0], th: -1.7, ph: 1.0, d: 1500, gth: -1.7, gph: 1.2, gd: 1500, fly: null, eye: [0, 0, 1], fwd: [0, 0, -1], shift: [0, 0], expo: 1, tgt: [0, 0, 0], lens: 1, warp: 0, dark: 0 };
 const hole = world.hole, body = () => world.byId[rig.id];
-const placeOf = id => id === 'blackhole' ? hole.S : id ? world.byId[id].S : rig.free;
-const sizeOf = id => id === 'blackhole' ? hole.rs * 3 : id ? world.byId[id].r : .02;
+const placeOf = id => beyond.on && id ? beyond.place(id) : id === 'blackhole' ? hole.S : id ? world.byId[id].S : rig.free;
+const sizeOf = id => beyond.on && id ? beyond.minD(id) / 1.22 : id === 'blackhole' ? hole.rs * 3 : id ? world.byId[id].r : .02;
 const narrow = () => innerWidth < innerHeight ? clamp(innerHeight / innerWidth * .95, 1, 2.1) : 1;
 const overview = () => (state.real ? 1480 : 262) * narrow();
 
@@ -72,23 +74,24 @@ function viewFor(id, wide, off, far = 1, face) {
 }
 function flyTo(id, o = {}) {
   const from = rig.tgt.slice(), v = viewFor(id, o.wide, o.sun, o.far, o.face), near = th => rig.th + ((th - rig.th + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  if (o.d) { v.d = o.d; v.ph = 1.12; } const L = V.len(V.sub(placeOf(id), from));
+  if (o.d) { v.d = o.d; v.ph = 1.12; } rig.lens = 1; const L = V.len(V.sub(placeOf(id), from));
   if (rig.id === 'blackhole' && id !== rig.id && world.scale < 1) { world.scale = 1; resizeWorld(); }   // the hole is the heaviest thing to draw
   rig.id = id; rig.wide = !!o.wide; rig.last = null;
-  rig.fly = { t: 0, dur: calm ? .01 : o.dur || clamp(2.2 + Math.log10(1 + L / v.d) * 1.1, 2.4, 5), from, l0: Math.log(rig.d), l1: Math.log(v.d), th0: rig.th, th1: near(v.th), ph0: rig.ph, ph1: v.ph, hop: Math.max(0, Math.log(Math.max(L, .001) * .55) - (Math.log(rig.d) + Math.log(v.d)) / 2) * .8, steer: true };
+  rig.fly = { t: 0, dur: calm ? .01 : o.dur || clamp(2.2 + Math.log10(1 + L / v.d) * 1.1, 2.4, 5), from, l0: Math.log(rig.d), l1: Math.log(v.d), th0: rig.th, th1: near(v.th), ph0: rig.ph, ph1: v.ph, hop: Math.max(0, Math.log(Math.max(L, .001) * .55) - (Math.log(rig.d) + Math.log(v.d)) / 2) * .8, steer: true, warp: o.warp };
 }
 function moveRig(dt) {
   const id = rig.id;
-  if (id && !rig.wide && id !== 'blackhole' && !(id === 'sun' && tab === 'life')) { const r = world.byId[id].r; if (rig.last && rig.last !== r) { const k = r / rig.last; rig.d *= k; rig.gd *= k; if (rig.fly) rig.fly.l1 += Math.log(k); } rig.last = r; }
+  if (beyond.on ? id && rig.lens < 1.5 && beyond.radius(id) : id && !rig.wide && id !== 'blackhole' && !(id === 'sun' && tab === 'life')) { const r = beyond.on ? beyond.radius(id) : world.byId[id].r; if (rig.last && rig.last !== r) { const k = r / rig.last; rig.d *= k; rig.gd *= k; if (rig.fly) rig.fly.l1 += Math.log(k); } rig.last = r; }
   if (rig.fly) {
     const f = rig.fly; f.t = Math.min(1, f.t + dt / f.dur); const t = f.t, e = t * t * t * (t * (t * 6 - 15) + 10), e2 = clamp(e * 1.15, 0, 1);
     rig.tgt = V.mix(f.from, placeOf(id), e2 * e2 * (3 - 2 * e2));
     rig.d = rig.gd = Math.exp(lerp(f.l0, f.l1, e) + f.hop * Math.sin(Math.PI * t) ** 2);
     if (f.steer) { rig.th = rig.gth = lerp(f.th0, f.th1, e); rig.ph = rig.gph = lerp(f.ph0, f.ph1, e); }
-    if (f.t >= 1) rig.fly = null;
-  } else rig.tgt = placeOf(id).slice();
+    if (f.warp) { rig.warp = lerp(f.warp[0], f.warp[1], e); rig.dark = Math.pow(rig.warp, 5); } if (f.z1 !== undefined) rig.lens = Math.exp(lerp(f.z0, f.z1, e));
+    if (f.t >= 1) { rig.fly = null; if (f.done) { rig.eye = [0, 0, 1]; f.done(); } }
+  } else { rig.tgt = placeOf(id).slice(); if (rig.warp && !beyond.busy) { rig.warp = Math.max(0, rig.warp - dt * 2); rig.dark = Math.pow(rig.warp, 5); } }
   const k = calm ? 1 : 1 - Math.exp(-dt * 9);
-  rig.gph = clamp(rig.gph, .03, 3.11); rig.gd = clamp(rig.gd, id ? sizeOf(id) * 1.22 : .02, lerp(1500, 9000, world.trueness));
+  rig.gph = clamp(rig.gph, .03, 3.11); rig.gd = clamp(rig.gd, id ? sizeOf(id) * 1.22 : beyond.realm === 'map' ? .08 : .02, beyond.on ? beyond.maxD() : beyond.busy ? 1e5 : lerp(1500, 9000, world.trueness));
   if (B.classList.contains('tour')) rig.gth += dt * .045;
   rig.th += (rig.gth - rig.th) * k; rig.ph += (rig.gph - rig.ph) * k; rig.d *= Math.pow(rig.gd / rig.d, k);
   // keyboard flight
@@ -103,13 +106,14 @@ function moveRig(dt) {
 }
 function axes() { const F = rig.fwd, R = V.norm(V.cross(F, [0, 1, 0])); return [R, V.cross(R, F), F]; }
 function drift(x, y, z) {
-  const [R, U_, F] = axes(); if (rig.id) { rig.free = rig.tgt.slice(); rig.id = null; rig.fly = null; rig.wide = false; markRail(); }
+  if (beyond.busy) return;
+  const [R, U_, F] = axes(); if (rig.id) { rig.free = rig.tgt.slice(); rig.id = null; rig.fly = null; rig.wide = false; beyond.on ? beyond.mark() : markRail(); }
   rig.free = V.add(rig.free, V.add(V.add(V.mul(R, x), V.mul(U_, y)), V.mul(F, z)));
 }
 
 // ---------- pointer and keyboard ----------
 const cvs = $('c'), pts = new Map(), keys = {}; let moved = 0, pinch = 0;
-const px = () => 2 * Math.tan(FOV * DEG / 2) / innerHeight;
+const px = () => 2 * Math.tan(FOV * DEG / 2) / rig.lens / innerHeight;
 cvs.addEventListener('contextmenu', e => e.preventDefault());
 cvs.addEventListener('pointerdown', e => { cvs.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = 0; pinch = 0; shut(); if (B.classList.contains('tour')) endTour(); });
 cvs.addEventListener('pointermove', e => {
@@ -122,26 +126,27 @@ cvs.addEventListener('pointermove', e => {
   else if (moved > (e.pointerType === 'mouse' ? 3 : 8)) { if (rig.fly) rig.fly.steer = false; rig.gth += dx * .0052; rig.gph -= dy * .0052; cvs.classList.add('drag'); }
   p[0] = e.clientX; p[1] = e.clientY;
 });
-const up = e => { const had = pts.delete(e.pointerId); cvs.classList.remove('drag'); if (had && e.type === 'pointerup' && moved < (e.pointerType === 'mouse' ? 6 : 16) && !pts.size && e.button === 0) { const h = pick(e.clientX, e.clientY); if (h) visit(h); } };
+const up = e => { const had = pts.delete(e.pointerId); cvs.classList.remove('drag'); if (had && e.type === 'pointerup' && moved < (e.pointerType === 'mouse' ? 6 : 16) && !pts.size && e.button === 0) { const h = beyond.on ? beyond.pick(e.clientX, e.clientY) : pick(e.clientX, e.clientY); if (h) beyond.on ? beyond.goHit(h) : visit(h); } };
 cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
-function zoom(f) { if (rig.fly) { rig.fly = null; if (rig.id) rig.gd = rig.d; } rig.gd *= f; }
+function zoom(f) { if (beyond.push(f)) return; if (rig.fly) { rig.fly = null; if (rig.id) rig.gd = rig.d; } rig.gd *= f; }
 cvs.addEventListener('wheel', e => { e.preventDefault(); if (B.classList.contains('tour')) endTour(); zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -160, 160) * .0017)); }, { passive: false });
 
 addEventListener('keydown', e => {
   if (e.target.matches?.('input') && e.target.type !== 'range' || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = e.key.toLowerCase(); if ('wasdqe'.includes(k) && k.length === 1) { keys[k] = 1; return; } keys.shift = e.shiftKey;
+  const k = e.key.toLowerCase(); if ('wasdqe'.includes(k) && k.length === 1) { keys[k] = 1; return; } keys.shift = e.shiftKey; if (beyond.key(k)) { e.preventDefault(); return; }
   if (k === ' ') { if (e.target.matches?.('button')) return; e.preventDefault(); togglePlay(); }
   else if (k === '[') stepRate(-1); else if (k === ']') stepRate(1);
   else if (/^\d$/.test(k)) visit(PLANETS[+k].id); else if (k === 'b') visit('blackhole');
   else if (k === 'o') toggle('orbits'); else if (k === 'l') toggle('labels'); else if (k === 'i') toggle('info'); else if (k === 't') toggle('real'); else if (k === 'c') toggle('figures'); else if (k === 'z') toggle('zones'); else if (k === 'j') $('jump-btn').click();
   else if (k === 'h') B.classList.toggle('bare');
-  else if (k === 'escape') { if (!$('jump').hidden || !$('help').hidden || $('view').classList.contains('open')) shut(); else if (B.classList.contains('tour')) endTour(); else if (B.classList.contains('bare')) B.classList.remove('bare'); else home(); }
+  else if (k === 'escape') { if (!closeAny()) home(); }
 });
+function closeAny() { if (Object.keys(pops).some(p => !$(p).hidden) || $('view').classList.contains('open')) shut(); else if (B.classList.contains('tour')) endTour(); else if (B.classList.contains('bare')) B.classList.remove('bare'); else return false; return true; }
 addEventListener('keyup', e => { delete keys[e.key.toLowerCase()]; keys.shift = e.shiftKey; });
 addEventListener('blur', () => { for (const k in keys) delete keys[k]; });
 
 function screenOf(P) {
-  const [R, U_, F] = axes(), z = V.dot(P, F), t = Math.tan(FOV * DEG / 2); if (z <= 0) return null;
+  const [R, U_, F] = axes(), z = V.dot(P, F), t = Math.tan(FOV * DEG / 2) / rig.lens; if (z <= 0) return null;
   return [((V.dot(P, R) / z / (t * innerWidth / innerHeight) - rig.shift[0]) * .5 + .5) * innerWidth, (.5 - (V.dot(P, U_) / z / t - rig.shift[1]) * .5) * innerHeight, z];
 }
 function pick(x, y) {
@@ -192,8 +197,9 @@ function paintLabels() {
 // ---------- choosing a place ----------
 let sel = 'sun', showLabels = true;
 const dataOf = id => id === 'blackhole' ? HOLE : world.byId[id];
-let tab = 'now', spot = null;   // spot: the event being watched
+let tab = 'now', spot = null; const landed = () => { $('rail').innerHTML = ''; makeRail(); placeBodies(jdOf(clock.ms), .016, clock.rate); shown = ''; };   // spot: the event being watched
 function visit(id, o = {}) {
+  if (beyond.on || beyond.busy && !o.warp && !rig.id) return beyond.toHome(w => visit(id, { ...o, ...w }));
   if (id === 'blackhole' && !hole.on) toggle('hole', true);
   if (id === 'sun' && hole.on && hole.atSun) id = 'blackhole';
   const b = dataOf(id); if (b.gone) setLife(TODAY); if (b.craft && jdOf(clock.ms) < b.t0) { goTo(msOf(b.t0 + 1)); placeBodies(jdOf(clock.ms), .016, clock.rate); }
@@ -201,7 +207,7 @@ function visit(id, o = {}) {
   sel = world.sel = id; if (b.group) openGroup(b.group); flyTo(id, o); markRail(); if (!B.classList.contains('tour')) drawInfo(); B.style.setProperty('--c', b.c);
   try { history.replaceState(null, '', '#' + id); } catch {}
 }
-function home() { sel = 'sun'; world.sel = world.guest = ''; spot = null; if (tab === 'life') tab = 'now'; flyTo('sun', { wide: true }); markRail(); drawInfo(); B.style.setProperty('--c', PLANETS[0].c); try { history.replaceState(null, '', '#system'); } catch {} }
+function home(o) { if (beyond.on) return beyond.toHome(w => home(w)); sel = 'sun'; world.sel = world.guest = ''; spot = null; if (tab === 'life') tab = 'now'; flyTo('sun', { wide: true, ...o }); markRail(); drawInfo(); B.style.setProperty('--c', PLANETS[0].c); try { history.replaceState(null, '', '#system'); } catch {} }
 function openGroup(g) { world.group = g; for (const k of $('rail').querySelectorAll('.kids')) { const on = k.dataset.g === g; k.classList.toggle('open', on); k.previousElementSibling.setAttribute('aria-expanded', on); } }
 function markRail() {
   B.classList.toggle('wide', rig.wide); const box = $('rail');
@@ -260,6 +266,7 @@ function tabsOf(id) { if (id === 'blackhole') return []; const d = deepOf(dataOf
 const wowList = w => w ? `<h3>Worth knowing</h3><ul class="wow">${w.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
 
 function drawInfo() {
+  if (beyond.on) return beyond.info();
   const el = $('facts'), b = dataOf(sel);
   if (sel === 'blackhole') {
     const max = hole.atSun ? 1.4 : 10; el.innerHTML = `<h2>${b.name}</h2><p class="kind">${b.kind}</p><p class="blurb">${hole.atSun ? 'The Sun is gone and a black hole sits in its place. The planets keep circling as before: from far away, only mass matters, not what holds it.' : b.blurb}</p>
@@ -379,7 +386,7 @@ function drawSoon() {   // waits until the camera has arrived, because the searc
   nextAt = jd; job = performance.now(); soon = BODY[sel] || sel === 'moon' ? ALM.nextFor(sel, jd) : []; $('soon-h').hidden = !soon.length; $('soon').innerHTML = soon.length ? eventList(soon, 's') : '';
 }
 function liveFacts() {
-  const b = world.byId[sel]; if (!b || tab !== 'now' || !$('l-light') && !$('l-radio')) return; const set = (i, t) => { const e = $(i); if (e) e.textContent = t; }, jd = jdNow(), E = world.byId.earth, r = V.len(b.au), g = fromScene(V.sub(b.au, E.au)), e = V.len(g), c = 299792.458;
+  if (beyond.on) return beyond.live(); const b = world.byId[sel]; if (!b || tab !== 'now' || !$('l-light') && !$('l-radio')) return; const set = (i, t) => { const e = $(i); if (e) e.textContent = t; }, jd = jdNow(), E = world.byId.earth, r = V.len(b.au), g = fromScene(V.sub(b.au, E.au)), e = V.len(g), c = 299792.458;
   if (sel === 'sun') { set('l-earth', kmText(e * AU_KM)); set('l-light', lagText(e * AU_KM / c)); }
   else {
     set('l-sun', kmText(r * AU_KM)); set('l-au', num(r, r < 10 ? 3 : 2) + ' AU'); set('l-earth', kmText(e * AU_KM)); set('l-light', lagText(r * AU_KM / c)); set('l-radio', lagText(e * AU_KM / c) + ' to arrive');
@@ -394,11 +401,11 @@ function liveFacts() {
 }
 
 // ---------- switches, popovers, tour ----------
-const state = { orbits: true, labels: true, info: true, moons: true, belts: true, hole: true, real: false, kg: 70, age: 30, small: true, craft: true, figures: false, zones: false, ...saved, ...(boot.state || {}) };
+const state = { orbits: true, labels: true, info: true, moons: true, belts: true, hole: true, real: false, kg: 70, age: 30, small: true, craft: true, figures: false, zones: false, life: true, rings: true, ...saved, ...(boot.state || {}) };
 function toggle(k, v) {
   state[k] = v === undefined ? !state[k] : v; apply(k);
   if (k === 'hole' && !state.hole) { if (hole.atSun) { hole.atSun = false; hole.mass = 4.3; } if (sel === 'blackhole') home(); }
-  if (k === 'real' && rig.wide) flyTo('sun', { wide: true, dur: 3.2 });
+  if (k === 'real' && rig.wide && !beyond.on) flyTo('sun', { wide: true, dur: 3.2 });
   keepState();
 }
 function keepState() { try { const { real, ...keep } = state; localStorage.setItem('living-solar-system', JSON.stringify(keep)); } catch {} }
@@ -407,9 +414,9 @@ function apply(k) {
   if (k === 'labels') showLabels = state.labels; else if (k === 'info') B.classList.toggle('info', state.info); else if (k === 'hole') hole.on = state.hole; else if (k !== 'real') world.show[k] = state[k];
 }
 $('view').onclick = e => { const b = e.target.closest('[data-k]'); if (b) toggle(b.dataset.k); };
-const pops = { jump: ['jump-btn', 'date-btn'], help: ['help-btn'] };
+const pops = { jump: ['jump-btn', 'date-btn'], help: ['help-btn'], find: ['find-btn'] };
 function shut() { for (const p in pops) { $(p).hidden = true; pops[p].forEach(i => $(i).setAttribute('aria-expanded', false)); } $('view').classList.remove('open'); $('view-btn').setAttribute('aria-expanded', false); }
-for (const p in pops) for (const i of pops[p]) $(i).onclick = () => { const was = $(p).hidden; shut(); if (was) { $(p).hidden = false; $(i).setAttribute('aria-expanded', true); if (p === 'jump') { drawDates(); const d = new Date(clock.ms); $('when').value = `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; } } };
+for (const p in pops) for (const i of pops[p]) $(i).onclick = () => { const was = $(p).hidden; shut(); if (was) { $(p).hidden = false; $(i).setAttribute('aria-expanded', true); if (p === 'find') beyond.openFind(); if (p === 'jump') { beyond.on ? beyond.dates() : drawDates(); const d = new Date(clock.ms); $('when').value = `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; } } };
 $('view-btn').onclick = () => { const o = !$('view').classList.contains('open'); shut(); $('view').classList.toggle('open', o); $('view-btn').setAttribute('aria-expanded', o); };
 const goDate = () => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec($('when').value); if (!m) return; const d = new Date(clock.ms); d.setFullYear(+m[1], m[2] - 1, +m[3]); shut(); goTo(d.getTime()); clock.playing = false; paintClock(); };
 $('go').onclick = goDate; $('when').onkeydown = e => { if (e.key === 'Enter') goDate(); };
@@ -420,11 +427,20 @@ $('ticks').onclick = e => { const b = e.target.closest('button'); if (b) setRate
 if (document.fullscreenEnabled) $('full-btn').onclick = () => { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); p && p.catch(() => {}); }; else $('full-btn').hidden = true;
 
 let tour = null;
-const STOPS = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'ceres', 'jupiter', 'io', 'saturn', 'titan', 'uranus', 'neptune', 'pluto', 'voyager1', 'blackhole'];
-function tourStep() { const id = STOPS[tour.i++ % STOPS.length]; visit(id, { dur: 4.2 }); const d = dataOf(sel), c = $('caption'); c.firstElementChild.textContent = d.name; c.children[1].textContent = d.blurb; tour.t = setTimeout(tourStep, 13500); }
+const STOPS = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'ceres', 'jupiter', 'io', 'saturn', 'titan', 'uranus', 'neptune', 'pluto', 'voyager1', 'star/proxima-centauri', 'star/trappist-1', 'star/kepler-16', 'star/beta-pictoris', 'star/psr-b1257+12', 'galaxy/milky-way', 'galaxy/andromeda', 'galaxy/sombrero', 'galaxy/whirlpool', 'universe', 'blackhole'];
+async function tourStep() {
+  const id = STOPS[tour.i++ % STOPS.length], c = $('caption'), mine = tour;
+  if (id.includes('/') || id === 'universe') {
+    c.firstElementChild.textContent = c.children[1].textContent = ''; try { await beyond.prepare(); } catch { if (tour === mine) { tour.i = STOPS.length - 1; tourStep(); } return; } if (tour !== mine) return;
+    const w = beyond.caption(id) || ['Cosmic web', 'Every dot is a galaxy with billions of stars, in its real place. They gather in clusters and long threads, with empty bubbles in between.']; beyond.open(id); c.firstElementChild.textContent = w[0]; c.children[1].textContent = w[1]; tour.t = setTimeout(tourStep, 19000); return;
+  }
+  visit(id, { dur: 4.2 }); const d = dataOf(beyond.on ? id : sel); c.firstElementChild.textContent = d.name; c.children[1].textContent = d.blurb; tour.t = setTimeout(tourStep, 13500); }
 function startTour() { shut(); tour = { i: 0 }; B.classList.add('tour'); if (Math.abs(clock.rate) > 3600) setRate(3600); tourStep(); }
-function endTour() { if (!tour) return; clearTimeout(tour.t); tour = null; B.classList.remove('tour'); drawInfo(); }
+function endTour() { if (!tour) return; clearTimeout(tour.t); tour = null; rig.gth = rig.th; B.classList.remove('tour'); drawInfo(); }
 $('tour-btn').onclick = startTour; $('tour-end').onclick = endTour;
+
+// ---------- beyond the solar system (voyage.js) ----------
+VOYAGE({ far: beyond, $, B, rig, clock, state, calm, narrow, screenOf, px, rows, num, wowList, setRate, goTo, VERSION, shut, home, visit, endTour, closeAny, toggle, landed, kmText, longDate, keep: keepState });
 
 // ---------- main loop ----------
 let last = 0, slow = 0, frames = 0, sum = 0, factT = 0;
@@ -433,17 +449,17 @@ function frame(now) {
 }
 function tick(dt, raw) {
   if (clock.playing) { if (clock.live) clock.ms = Date.now(); else { clock.ms += clock.rate * dt * 1000; if (clock.ms < LIMIT[0] || clock.ms > LIMIT[1]) { clock.ms = clamp(clock.ms, ...LIMIT); clock.playing = false; } } }
-  world.trueness = clamp(world.trueness + Math.sign((state.real ? 1 : 0) - world.trueness) * dt / (calm ? .01 : 3), 0, 1);
-  ageSun(dt); placeBodies(jdOf(clock.ms), dt, clock.playing ? clock.rate : 0);
+  const goal = beyond.trueness(), rate = clock.playing ? clock.rate : 0; world.trueness = clamp(world.trueness + Math.sign(goal - world.trueness) * dt / (calm ? .01 : 3), 0, 1); if (Math.abs(goal - world.trueness) < dt / 6) world.trueness = goal;
+  ageSun(dt); if (beyond.on) beyond.move(dt, rate); else placeBodies(jdOf(clock.ms), dt, rate);
   moveRig(dt);
-  const warm = rig.id === 'sun' && !rig.wide && !hole.atSun ? .72 : 1; rig.expo += (warm - rig.expo) * Math.min(1, dt * 2);
-  drawWorld(rig, dt, clock.playing); paintLabels();
+  const warm = beyond.realm === 'system' && (rig.id === 'star' || rig.id === 'star2') || !beyond.on && rig.id === 'sun' && !rig.wide && !hole.atSun ? .72 : 1; rig.expo += (warm - rig.expo) * Math.min(1, dt * 2);
+  if (beyond.on) beyond.draw(dt); else { drawWorld(rig, dt, clock.playing); paintLabels(); }
   if ((factT += dt) > .2) { factT = 0; liveFacts(); } paintClock();
-  if (hoverAt) { cvs.classList.toggle('hit', !!pick(...hoverAt)); hoverAt = null; }
+  if (hoverAt) { cvs.classList.toggle('hit', beyond.on ? beyond.hover(...hoverAt) : !!pick(...hoverAt)); hoverAt = null; }
   // if the graphics card cannot keep up, draw fewer pixels
   if (raw < .25 && !document.hidden && B.classList.contains('ready')) { sum += raw; if (++frames === 50) { const ms = sum / 50 * 1000; if (ms > 26 && world.scale > .5) { if (++slow > 1) { world.scale = Math.max(.5, world.scale * .82); slow = 0; resizeWorld(); } } else slow = 0; frames = sum = 0; } }
 }
-addEventListener('resize', () => { if (M.final) { resizeWorld(); if (rig.wide && !rig.fly) rig.gd = overview(); } });
+addEventListener('resize', () => { if (M.final) { resizeWorld(); if (beyond.on) beyond.fit(); else if (rig.wide && !rig.fly) rig.gd = overview(); } });
 
 // ---------- phones: recover when the browser drops the page, and pick up new versions ----------
 const note = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} return null; };
@@ -487,11 +503,12 @@ async function start() {
   const want = (boot.id || location.hash.slice(1)), id = want && (world.byId[want] || want === 'blackhole') ? want : null;
   paintClock(); B.classList.remove('loading'); B.classList.add('ready');
   if (calm) rig.d = rig.gd = overview();
-  if (id && id !== 'sun') visit(id, { dur: 5 }); else { sel = 'sun'; flyTo('sun', { wide: true, dur: 5.5 }); markRail(); drawInfo(); }
+  if (id && id !== 'sun') visit(id, { dur: 5 }); else if (beyond.knows(want)) { sel = 'sun'; flyTo('sun', { wide: true, dur: .1 }); markRail(); beyond.open(want); } else { sel = 'sun'; flyTo('sun', { wide: true, dur: 5.5 }); markRail(); drawInfo(); }
   last = performance.now(); requestAnimationFrame(frame);
+  if (!small) setTimeout(() => beyond.prepare().catch(() => {}), 6000);   // on phones this waits until someone goes there
 }
-addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h === 'system') home(); else if ((world.byId[h] || h === 'blackhole') && h !== sel) visit(h); });
+addEventListener('hashchange', () => { const h = decodeURIComponent(location.hash.slice(1)); if (h === beyond.hash) return; if (beyond.knows(h)) return beyond.open(h); if (h === 'system') home(); else if ((world.byId[h] || h === 'blackhole') && (h !== sel || beyond.on)) visit(h); });
 window.claude?.hot?.snapshot?.(() => ({ ms: clock.ms, rate: clock.rate, playing: clock.playing, live: clock.live, id: rig.wide ? '' : sel, state }));
 start();
-window.lab = { setLife, goEvent, setTab, rig, clock, visit, home, toggle, goTo, setRate, swapHole, tick, state };   // handy in the console
+window.lab = { beyond,  setLife, goEvent, setTab, rig, clock, visit, home, toggle, goTo, setRate, swapHole, tick, state };   // handy in the console
 }
